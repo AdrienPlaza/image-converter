@@ -61,6 +61,19 @@ describe('sniffFormat', () => {
     ).toBe('svg');
   });
 
+  it('recognizes SVG after a BOM, comments, and a doctype with an internal subset', () => {
+    const svg = '\uFEFF<?xml version="1.0"?>\n<!-- header -->\n'
+      + '<!DOCTYPE svg [<!-- subset comment ]> --><!ENTITY label "a > b">]>\n'
+      + '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    expect(sniffFormat(ascii(svg))).toBe('svg');
+  });
+
+  it('ignores SVG text inside a comment and keeps the prefix limit', () => {
+    expect(sniffFormat(ascii('<!-- example: <svg/> -->'))).toBeNull();
+    expect(sniffFormat(ascii(`${' '.repeat(2044)}<svg/>`))).toBe('svg');
+    expect(sniffFormat(ascii(`${' '.repeat(2045)}<svg/>`))).toBeNull();
+  });
+
   it('returns null for unknown bytes', () => {
     expect(sniffFormat(ascii('not an image'))).toBeNull();
     expect(sniffFormat(new Uint8Array())).toBeNull();

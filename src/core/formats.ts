@@ -204,6 +204,46 @@ function matchesAt(bytes: Uint8Array, offset: number, signature: readonly number
   return signature.every((value, i) => bytes[offset + i] === value);
 }
 
+function afterDelimiter(text: string, offset: number, delimiter: string): number {
+  const end = text.indexOf(delimiter, offset);
+  return end === -1 ? -1 : end + delimiter.length;
+}
+
+function afterDoctype(text: string, offset: number): number {
+  let inSubset = false;
+  while (offset !== -1 && offset < text.length) {
+    const char = text[offset];
+    // A quoted value or markup inside the internal subset can contain '>'.
+    if (char === '"' || char === "'") {
+      offset = afterDelimiter(text, offset + 1, char);
+    } else if (inSubset && text.startsWith('<!--', offset)) {
+      offset = afterDelimiter(text, offset + 4, '-->');
+    } else if (inSubset && text.startsWith('<?', offset)) {
+      offset = afterDelimiter(text, offset + 2, '?>');
+    } else {
+      if (char === '[') inSubset = true;
+      if (char === ']') inSubset = false;
+      if (char === '>' && !inSubset) return offset + 1;
+      offset++;
+    }
+  }
+  return -1;
+}
+
+function hasSvgPrefix(head: string): boolean {
+  const text = head.toLowerCase();
+  let offset = 0;
+  // Consume each prolog segment once. Never retry an earlier terminator.
+  while (offset !== -1 && offset < text.length) {
+    if (/\s/.test(text.charAt(offset))) offset++;
+    else if (text.startsWith('<?xml', offset)) offset = afterDelimiter(text, offset + 5, '?>');
+    else if (text.startsWith('<!--', offset)) offset = afterDelimiter(text, offset + 4, '-->');
+    else if (text.startsWith('<!doctype', offset)) offset = afterDoctype(text, offset + 9);
+    else return text.startsWith('<svg', offset);
+  }
+  return false;
+}
+
 /**
  * Detection by binary signature. More reliable than the MIME/extension provided
  * by the OS (often `application/octet-stream`).
@@ -231,7 +271,7 @@ export function sniffFormat(bytes: Uint8Array): InputFormat | null {
   const head = new TextDecoder('utf-8', { fatal: false }).decode(
     bytes.subarray(0, Math.min(bytes.length, 2048)),
   );
-  if (head.includes('<svg') && /^\s*(?:\ufeff)?(?:<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->|<!doctype[\s\S]*?>|\s)*<svg/i.test(head)) {
+  if (head.includes('<svg') && hasSvgPrefix(head)) {
     return 'svg';
   }
   return null;
